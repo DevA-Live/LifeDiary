@@ -1,0 +1,24 @@
+# Life Diary
+- Stack: Android Kotlin / Jetpack Compose API 36; Java 21 / Spring Boot; MySQL 8.4.
+- Source of truth: docs/SPEC-v0.1.txt (user-provided on 2026-09-15). Follow docs/ROADMAP.md for milestone acceptance and implementation differences. This specification supersedes earlier milestone plans and the former CRUD-only scope.
+- Prioritize 2026-10-04, 2026-10-18, 2026-11-15, and 2026-11-29 deadlines; finish early when possible. New ideas must not delay the current milestone. Record out-of-scope work in docs/BACKLOG.md instead of implementing it.
+- Default app entry after initialization is Calendar. Use a minimal Calendar-first design; reference Apple Calendar's information organization without copying it.
+- Implement in order: Calendar and schedule CRUD integration; event-end notifications and Mood/Quick Memo; contextual AI and Diary; stabilization and Settings. Do not implement all phases at once.
+- Android must never call an LLM API directly or contain its secret key. Use Android -> Spring Backend -> LLM API.
+- AI receives context from Calendar, Event Review, or Diary. AI-proposed schedule creation, update, or deletion requires explicit user confirmation before any DB mutation.
+- Event-end flow: Notification -> Mood -> Quick Memo -> Save / AI Chat. Quick Memo must save without AI.
+- AI Diary must support preview/edit before the user saves it; never automatically finalize generated text.
+- After 2026-11-29 feature freeze, only bug fixes, UI polish, performance, release/privacy preparation, and testing.
+- Before changing code, inspect the affected structure. After each feature, run minimal meaningful tests and build affected modules. Preserve working behavior before adding features.
+- Android communicates through REST only; never connect it directly to MySQL.
+- Preserve existing timed schedules as UTC Instant and display in the device timezone. The new spec allows date-only events; design their date/time semantics explicitly rather than inventing midnight times.
+- Existing /api/schedules is a working API; /api/events in the spec is a candidate, not permission to break existing clients. Use compatible changes or an explicit migration.
+- X-Client-Id provides temporary installation separation, not authentication. Local development only until real authentication is implemented.
+- Keep credentials in environment variables and ignored local files.
+- Inspect existing code before editing. Build affected modules and run meaningful tests. Report unverified behavior honestly.
+- Do not modify the parent project's read-only sources directory.
+- User requires zero API cost (2026-09-16). Use local Ollama only, disable cloud, and never add paid fallback or provision paid API credentials without a new explicit user decision. Keep AI providers behind AiGateway.
+- The local MySQL startup script uses port 3307 to avoid an unrelated service on 3306. Preserve .tools/mysql-data; it contains real data.
+
+- 2026-09-28: Device SQLite (LocalStore) is the source of truth for schedules, routines, reviews, diaries and conversations. Normal CRUD must not call the server. Explicit one-time legacy import may read existing REST APIs; never delete server originals or overwrite edited local records. Device AI endpoints are stateless and proposals apply locally only after confirmation.
+- Default AI: local gemma4:e4b, think=false, keep_alive=2m. Diary output must be grounded in exact user evidence; reject empty evidence and never infer a stored mood.

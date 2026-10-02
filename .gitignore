@@ -1,0 +1,8 @@
+.tools/
+.gradle/
+**/build/
+**/target/
+local.properties
+.env
+.idea/
+*.log
