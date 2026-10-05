@@ -8,20 +8,21 @@ import java.util.regex.Pattern;
 /** Conservative checks for explicit Korean week/day and 24-hour ranges; never guess missing times. */
 final class AiTimeConstraints {
     private static final Pattern DAY=Pattern.compile("(이번|다음)\\s*주\\s*([월화수목금토일])요일");
-    private static final Pattern HOURS=Pattern.compile("(?<![0-9])(\\d{1,2})\\s*(?:시)?\\s*[-~–]\\s*(\\d{1,2})\\s*시");
+    private static final Pattern RANGE=Pattern.compile("(?<![0-9])(오전|오후)?\\s*(\\d{1,2})(?::(\\d{2}))?\\s*시?\\s*(?:부터|[-~–])\\s*(오전|오후)?\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(?:시|(?<=:\\d{2}))(?:까지)?");
     final LocalDate date;
     final LocalTime start, end;
     boolean dateOnly;
     private AiTimeConstraints(LocalDate date,LocalTime start,LocalTime end) {this.date=date;this.start=start;this.end=end;}
     static AiTimeConstraints from(String message,LocalDate today) {
         var day=DAY.matcher(message);LocalDate date=null;
+        var dateText=RANGE.matcher(message).replaceAll(" ");
         if(day.find()) {
             date=today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 .plusWeeks(day.group(1).equals("다음")?1:0).plusDays("월화수목금토일".indexOf(day.group(2)));
             if(day.find()) date=null; // Multiple targets need clarification rather than a guess.
         }
         if(date==null) {
-            var explicit=Pattern.compile("(?<![0-9])(?:(\\d{4})[년/.-]\\s*)?(\\d{1,2})[월/.-]\\s*(\\d{1,2})(?:일)?(?![0-9])").matcher(message);
+            var explicit=Pattern.compile("(?<![0-9])(?:(\\d{4})[년/.-]\\s*)?(\\d{1,2})[월/.-]\\s*(\\d{1,2})(?:일)?(?![0-9])").matcher(dateText);
             if(explicit.find()) {
                 try {date=LocalDate.of(explicit.group(1)==null?today.getYear():Integer.parseInt(explicit.group(1)),Integer.parseInt(explicit.group(2)),Integer.parseInt(explicit.group(3)));}
                 catch(DateTimeException e){throw new IllegalArgumentException("유효하지 않은 날짜입니다.");}
@@ -30,13 +31,7 @@ final class AiTimeConstraints {
             else if(message.contains("내일")) date=today.plusDays(1);
             else if(message.contains("오늘")) date=today;
         }
-        LocalTime start=null,end=null;var hours=HOURS.matcher(message);
-        if(!message.contains("오전")&&!message.contains("오후")&&hours.find()) {
-            int a=Integer.parseInt(hours.group(1)),b=Integer.parseInt(hours.group(2));
-            if(a<24&&b<24&&b>a) {start=LocalTime.of(a,0);end=LocalTime.of(b,0);}
-            if(hours.find()) {start=null;end=null;}
-        }
-        var range=Pattern.compile("(오전|오후)?\\s*(\\d{1,2})(?::(\\d{2}))?\\s*시?\\s*(?:부터|[-~–])\\s*(오전|오후)?\\s*(\\d{1,2})(?::(\\d{2}))?\\s*시(?:까지)?").matcher(message);
+        LocalTime start=null,end=null;var range=RANGE.matcher(message);
         if(range.find()) {
             try {
                 String a=range.group(1),b=range.group(4)==null?a:range.group(4);
@@ -45,6 +40,7 @@ final class AiTimeConstraints {
                 if(b!=null) {if(h2<1||h2>12)throw new DateTimeException("hour");h2=h2%12+(b.equals("오후")?12:0);}
                 start=LocalTime.of(h1,range.group(3)==null?0:Integer.parseInt(range.group(3)));
                 end=LocalTime.of(h2,range.group(6)==null?0:Integer.parseInt(range.group(6)));
+                if(start.equals(end)) throw new IllegalArgumentException("시작과 종료가 같습니다. 종료 날짜와 시각을 구체적으로 알려주세요.");
                 if(range.find()){start=null;end=null;}
             }catch(DateTimeException e){throw new IllegalArgumentException("시각을 확인하세요.");}
         }

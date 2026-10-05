@@ -4,6 +4,26 @@ import java.time.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AiTimeConstraintsTest {
+    @Test void hourRangesAreNotDates() {
+        var today=LocalDate.of(2026,10,5);
+        var hours=AiTimeConstraints.from("16-18시 테니스 추가해줘",today);
+        assertNull(hours.date);assertEquals(LocalTime.of(16,0),hours.start);
+        var tomorrow=AiTimeConstraints.from("내일 10-12시 테니스 추가해줘",today);
+        assertEquals(today.plusDays(1),tomorrow.date);
+        var explicit=AiTimeConstraints.from("10/7 16-18시 테니스",today);
+        assertEquals(LocalDate.of(2026,10,7),explicit.date);
+    }
+    @Test void colonRangeAndOvernightKeepExplicitTimes() {
+        var c=AiTimeConstraints.from("내일 22:30-02:15까지 근무 추가해줘",LocalDate.of(2026,10,5));
+        var fields=new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        c.applyExplicitRange(fields);
+        assertEquals("2026-10-06T22:30",fields.path("startLocal").asText());
+        assertEquals("2026-10-07T02:15",fields.path("endLocal").asText());
+        assertFalse(c.dateOnly);
+    }
+    @Test void equalTimesAreNotAnImplicit24HourEvent() {
+        assertThrows(IllegalArgumentException.class,()->AiTimeConstraints.from("내일 10-10시",LocalDate.of(2026,10,5)));
+    }
     @Test void screenshotSundayAndHoursAreResolvedFromToday() {
         var result=AiTimeConstraints.from("다음 일정은 이번주 일요일 16-18시가 될거같아!",LocalDate.of(2026,9,17));
         assertEquals(LocalDate.of(2026,9,20),result.date);

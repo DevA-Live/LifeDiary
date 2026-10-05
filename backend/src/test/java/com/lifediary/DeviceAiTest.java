@@ -7,6 +7,12 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DeviceAiTest {
+    @Test void invalidScheduleTimeReturnsHelpful400WithoutCallingAi() {
+        var c=new DeviceAiController((turns,format)->{fail("invalid time must not reach AI");return "";},json);
+        var error=assertThrows(ResponseStatusException.class,()->c.chat(input("내일 10-10시 테니스 추가해줘",List.of())));
+        assertEquals(400,error.getStatusCode().value());
+        assertTrue(error.getReason().contains("시작과 종료"));
+    }
     final ObjectMapper json=new ObjectMapper().findAndRegisterModules();
     DeviceAiController.Input input(String message,List<AiGateway.Turn> history) {
         return new DeviceAiController.Input(LocalDate.of(2026,9,18),"Asia/Seoul",message,List.of(),List.of(),history,null);

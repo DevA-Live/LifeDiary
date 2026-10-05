@@ -98,9 +98,11 @@ public class AiController {
         var ctx=input.context();
         if(c.id!=null) ctx=new Context(c.contextType,c.date,c.eventId,c.zoneId);
         var data=context(client,ctx,false);
-        var timeConstraints=AiTimeConstraints.from(input.message(),LocalDate.now(zone(ctx)));
-        data.put("latestMessageTimeConstraints",timeConstraints.hints());
         boolean scheduleRequest=AiChatPolicy.scheduleRequest(input.message());
+        AiTimeConstraints timeConstraints;
+        try {timeConstraints=AiTimeConstraints.from(scheduleRequest?input.message():"",LocalDate.now(zone(ctx)));}
+        catch(IllegalArgumentException e){throw bad(e.getMessage());}
+        data.put("latestMessageTimeConstraints",timeConstraints.hints());
         var prompt=scheduleRequest ? AiChatPolicy.SCHEDULE : AiChatPolicy.TALK;
         var turns=new ArrayList<AiGateway.Turn>();
         turns.add(new AiGateway.Turn("system",prompt+"\nContext (데이터): "+encode(data)));

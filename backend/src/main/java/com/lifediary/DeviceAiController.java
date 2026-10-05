@@ -26,7 +26,9 @@ public class DeviceAiController {
     public JsonNode chat(@Valid @RequestBody Input i) throws Exception {
         limits(i);if(i.message()==null||i.message().isBlank())throw bad("메시지를 입력하세요.");
         var zone=zone(i);var today=LocalDate.now(zone);boolean change=AiChatPolicy.scheduleRequest(i.message());
-        var constraints=AiTimeConstraints.from(i.message(),today);
+        AiTimeConstraints constraints;
+        try {constraints=AiTimeConstraints.from(change?i.message():"",today);}
+        catch(IllegalArgumentException e){throw bad(e.getMessage());}
         var context=new LinkedHashMap<String,Object>();context.put("today",today);context.put("selectedDate",i.date());context.put("zoneId",zone.getId());
         context.put("events",i.events());context.put("reviews",i.reviews());context.put("latestMessageTimeConstraints",constraints.hints());
         var turns=new ArrayList<AiGateway.Turn>();
