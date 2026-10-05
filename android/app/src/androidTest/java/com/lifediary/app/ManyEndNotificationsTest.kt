@@ -18,10 +18,11 @@ class ManyEndNotificationsTest {
             endAt=(if(index==0)now.plusSeconds(15) else now.plusSeconds(86400L+index*60L)).toString(),
             date=LocalDate.now().toString(),location="",memo="",notificationEnabled=true)}
         try {
+            entries.forEach{LocalStore.get(app).put("schedule",it.id,it)}
             ui.waitUntil(20000){!ui.activity.isFinishing}
             EndNotifications.sync(app,entries)
             val manager=app.getSystemService(NotificationManager::class.java)
             ui.waitUntil(45000){manager.activeNotifications.any{it.tag=="900000"}}
-        } finally {entries.forEach{EndNotifications.cancel(app,it.id)}}
+        } finally {entries.forEach{EndNotifications.cancel(app,it.id);LocalStore.get(app).deleteSchedule(it.id)}}
     }
 }

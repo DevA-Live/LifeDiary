@@ -96,6 +96,10 @@ fun ScheduleScreen(model: ScheduleViewModel = viewModel(), reviewEvent: Long? = 
     LaunchedEffect(detailEvent,state.initialized){if(detailEvent!=null&&state.initialized){detailId=detailEvent;screen="detail";consumeDetail()}}
     LaunchedEffect(reviewEvent,state.initialized) {
         if(reviewEvent != null && state.initialized) {
+            if(state.items.none{it.id==reviewEvent}) {
+                android.widget.Toast.makeText(appContext,"삭제되었거나 찾을 수 없는 일정입니다.",android.widget.Toast.LENGTH_SHORT).show()
+                consumeReview();return@LaunchedEffect
+            }
             journal.open("review", AiContext("EVENT_REVIEW", state.items.find { it.id == reviewEvent }?.startDate()?.toString() ?: selectedText, reviewEvent))
             screen = "journal"
             consumeReview()

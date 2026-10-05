@@ -27,8 +27,9 @@ object EndNotifications {
     fun sync(context: Context, events: List<Schedule>) {
         MemoReminders.restore(context)
         channel(context)
+        val reviewed=LocalStore.get(context).all("review",Review::class.java).mapNotNull{it.eventId}.toSet()
         val active = events.filter { it.notificationEnabled && it.endAt != null &&
-            it.status != EventStatus.CANCELED && it.status != EventStatus.COMPLETED }
+            it.status != EventStatus.CANCELED && it.status != EventStatus.COMPLETED && it.id !in reviewed }
         val ids = active.map { it.id.toString() }.toSet()
         prefs(context).all.keys.filter { it.startsWith("plan-") && it.removePrefix("plan-") !in ids }
             .forEach { cancel(context, it.removePrefix("plan-").toLong()) }
@@ -62,6 +63,8 @@ object EndNotifications {
         }
     }
     fun restore(context: Context) {
+        // Reconcile persisted alarms with authoritative device records after reboot or app restart.
+        sync(context,LocalStore.get(context).schedules())
         prefs(context).all.filterKeys { it.startsWith("plan-") }.values.forEach {
             runCatching {
                 val plan=Gson().fromJson(it as String,EndPlan::class.java)
@@ -87,15 +90,22 @@ object EndNotifications {
         }
     }
     fun deliver(context: Context, id: Long) {
+        val db=LocalStore.get(context)
+        val event=db.get("schedule",id,Schedule::class.java)
+        if(event==null||!event.notificationEnabled||event.endAt==null||
+            event.status==EventStatus.COMPLETED||event.status==EventStatus.CANCELED||db.get("review",id,Review::class.java)!=null) {
+            cancel(context,id);scheduleUpcoming(context);return
+        }
         val raw = prefs(context).getString("plan-$id", null) ?: return
         val plan = Gson().fromJson(raw,EndPlan::class.java)
+        if(event.endAt!=plan.endAt) {sync(context,db.schedules());return}
         if (!enabled(context) || prefs(context).getString("fired-$id",null)==plan.endAt) return
         // A previously queued alarm can arrive just after the event was rescheduled.
         if (Instant.parse(plan.endAt).isAfter(Instant.now())) {
             schedule(context,plan,false)
             return
         }
-        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) return
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {scheduleUpcoming(context);return}
         channel(context)
         val open = PendingIntent.getActivity(context,0,
             Intent(context,MainActivity::class.java).setData(Uri.parse("lifediary://review/$id"))

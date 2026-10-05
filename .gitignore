@@ -1,5 +1,6 @@
 .tools/
 .gradle/
+.kotlin/
 **/build/
 **/target/
 local.properties
