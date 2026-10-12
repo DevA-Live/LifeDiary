@@ -58,8 +58,14 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
         mutable.value=mutable.value.copy(page="chat",chat=chat,context=AiContext(c.contextType,c.date,c.eventId,c.zoneId))
     }
     fun send(text: String, sent: () -> Unit) = run {
-        val chat=api.chat(ChatInput(mutable.value.chat?.conversation?.id,mutable.value.context,text))
-        mutable.value=mutable.value.copy(chat=chat);sent()
+        val id=mutable.value.chat?.conversation?.id
+        try {
+            val chat=api.chat(ChatInput(id,mutable.value.context,text))
+            mutable.value=mutable.value.copy(chat=chat);sent()
+        } catch(e: Exception) {
+            if(id!=null) mutable.value=mutable.value.copy(chat=api.conversation(id))
+            throw e
+        }
     }
     fun confirm(proposal: Proposal, accept: Boolean, changed: () -> Unit) = run {
         api.confirm(proposal.id,ConfirmInput(accept))

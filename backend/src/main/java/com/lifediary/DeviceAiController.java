@@ -17,7 +17,12 @@ public class DeviceAiController {
     public DeviceAiController(AiGateway ai,ObjectMapper json){this.ai=ai;this.json=json;}
     public record Input(@NotNull LocalDate date,@NotBlank String zoneId,@Size(max=4000) String message,
         @NotNull @Size(max=60) List<JsonNode> events,@NotNull @Size(max=60) List<JsonNode> reviews,
-        @NotNull @Size(max=40) List<AiGateway.Turn> history,JournalEntry.Mood confirmedMood) {}
+        @NotNull @Size(max=40) List<AiGateway.Turn> history,JournalEntry.Mood confirmedMood,
+        String contextType,Long eventId,JsonNode diary) {
+        public Input(LocalDate date,String zoneId,String message,List<JsonNode> events,List<JsonNode> reviews,List<AiGateway.Turn> history,JournalEntry.Mood mood) {
+            this(date,zoneId,message,events,reviews,history,mood,"GENERAL",null,null);
+        }
+    }
     private String encode(Object value) throws Exception {return json.writeValueAsString(value);}
     private ZoneId zone(Input i){try{return ZoneId.of(i.zoneId());}catch(Exception e){throw bad("시간대를 확인하세요.");}}
     private ResponseStatusException bad(String s){return new ResponseStatusException(HttpStatus.BAD_REQUEST,s);}
@@ -30,12 +35,34 @@ public class DeviceAiController {
         try {constraints=AiTimeConstraints.from(change?i.message():"",today);}
         catch(IllegalArgumentException e){throw bad(e.getMessage());}
         var context=new LinkedHashMap<String,Object>();context.put("today",today);context.put("selectedDate",i.date());context.put("zoneId",zone.getId());
-        context.put("events",i.events());context.put("reviews",i.reviews());context.put("latestMessageTimeConstraints",constraints.hints());
+        var events=new ArrayList<JsonNode>();
+        for(var event:i.events()) {
+            var local=event.deepCopy();
+            if(local instanceof ObjectNode fields) for(var key:List.of("startAt","endAt")) {
+                if(fields.hasNonNull(key)) fields.put(key.equals("startAt")?"startLocal":"endLocal",Instant.parse(fields.path(key).asText()).atZone(zone).toLocalDateTime().toString());
+                fields.remove(key);
+            }
+            events.add(local);
+        }
+        context.put("contextType",i.contextType());context.put("eventId",i.eventId());
+        if("EVENT_REVIEW".equals(i.contextType())) {
+            var event=events.stream().filter(e->Objects.equals(i.eventId(),e.path("id").asLong())).findFirst().orElseThrow(()->bad("대화할 일정을 찾을 수 없습니다."));
+            context.put("event",event);
+        }
+        if(i.diary()!=null&&!i.diary().isNull()) {
+            if(!i.date().toString().equals(i.diary().path("date").asText()))throw bad("일기 날짜가 일치하지 않습니다.");
+            context.put("diary",i.diary());
+        }
+        context.put("confirmedMood",i.confirmedMood());
+        context.put("events",events);context.put("reviews",i.reviews());context.put("latestMessageTimeConstraints",constraints.hints());
         var turns=new ArrayList<AiGateway.Turn>();
         turns.add(new AiGateway.Turn("system",(change?AiChatPolicy.SCHEDULE:AiChatPolicy.TALK)+"\nContext: "+encode(context)));
-        i.history().stream().filter(t->t.role().equals("user")||(!change&&t.role().equals("assistant"))).skip(Math.max(0,i.history().size()-16)).forEach(turns::add);
+        var relevant=i.history().stream().filter(t->t.role().equals("user")||(!change&&t.role().equals("assistant"))).toList();
+        relevant.stream().skip(Math.max(0,relevant.size()-16)).forEach(turns::add);
         turns.add(new AiGateway.Turn("user",i.message()));
-        var answer=(ObjectNode)json.readTree(ai.complete(turns,change?AiGateway.Format.CHAT:AiGateway.Format.TALK));
+        var parsed=json.readTree(ai.complete(turns,change?AiGateway.Format.CHAT:AiGateway.Format.TALK));
+        if(!(parsed instanceof ObjectNode answer)||!parsed.path("reply").isTextual()||parsed.path("reply").asText().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"AI 응답이 비어 있거나 잘못되었습니다. 다시 시도하세요.");
         if(!change) {
             // Confirm rather than infer an unreported mood. Explicit requests to only listen take priority.
             if(i.confirmedMood()==null&&!i.message().matches("(?s).*(좋았|재밌|즐거|속상|기뻤|슬펐|화났|행복|불안|우울|좋음|보통|아쉬움|질문.*말|그냥 들어).*") )
@@ -73,6 +100,10 @@ public class DeviceAiController {
     public AiController.Draft draft(@Valid @RequestBody Input i) throws Exception {
         limits(i);zone(i);
         var evidence=new ArrayList<String>();
+        if(i.diary()!=null&&!i.diary().isNull()) {
+            if(!i.date().toString().equals(i.diary().path("date").asText()))throw bad("일기 날짜가 일치하지 않습니다.");
+            var content=i.diary().path("content").asText("").strip();if(!content.isBlank())evidence.add(content);
+        }
         i.reviews().forEach(r->{var s=r.path("quickMemo").asText("").strip();if(!s.isBlank())evidence.add(s);});
         i.history().stream().filter(t->t.role().equals("user")&&!AiChatPolicy.scheduleRequest(t.content())&&!t.content().strip().endsWith("?")).forEach(t->evidence.add(t.content().strip()));
         evidence.removeIf(String::isBlank);

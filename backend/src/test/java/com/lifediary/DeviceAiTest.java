@@ -7,6 +7,33 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DeviceAiTest {
+    @Test void focusedEventAndSavedDiaryAreInModelContext() throws Exception {
+        var event=json.readTree("{\"id\":42,\"title\":\"테니스\",\"startAt\":\"2026-09-18T07:00:00Z\"}");
+        var diary=json.readTree("{\"date\":\"2026-09-18\",\"content\":\"원래 일기\"}");
+        var c=new DeviceAiController((turns,format)->{
+            var system=turns.getFirst().content();
+            assertTrue(system.contains("EVENT_REVIEW"));assertTrue(system.contains("원래 일기"));
+            assertTrue(system.contains("2026-09-18T16:00"));assertTrue(system.contains("\"event\""));
+            return "{\"reply\":\"기록을 확인했어요.\"}";
+        },json);
+        c.chat(new DeviceAiController.Input(LocalDate.of(2026,9,18),"Asia/Seoul","좋았어요",List.of(event),List.of(),List.of(),JournalEntry.Mood.POSITIVE,"EVENT_REVIEW",42L,diary));
+    }
+    @Test void scheduleHistoryRetainsLatestUsersAfterFiltering() throws Exception {
+        var history=new ArrayList<AiGateway.Turn>();
+        for(int n=0;n<20;n++){history.add(new AiGateway.Turn("user","기록 "+n));history.add(new AiGateway.Turn("assistant","응답"));}
+        var c=new DeviceAiController((turns,format)->{
+            assertTrue(turns.stream().anyMatch(t->t.content().equals("기록 19")));
+            assertFalse(turns.stream().anyMatch(t->t.content().equals("기록 0")));
+            return "{\"reply\":\"확인해 주세요\",\"proposal\":null}";
+        },json);
+        c.chat(input("일정 추가해줘",history));
+    }
+    @Test void savedDiaryIsEvidenceAndRemainsGrounded() throws Exception {
+        var diary=json.readTree("{\"date\":\"2026-09-18\",\"content\":\"테니스에서 긴 랠리를 했다.\"}");
+        var c=new DeviceAiController((turns,format)->"{\"title\":\"상상한 제목\",\"content\":\"여행했다.\",\"mood\":\"NEGATIVE\"}",json);
+        var d=c.draft(new DeviceAiController.Input(LocalDate.of(2026,9,18),"Asia/Seoul",null,List.of(),List.of(),List.of(),null,"DIARY",null,diary));
+        assertEquals("테니스에서 긴 랠리를 했다.",d.content());assertNull(d.mood());
+    }
     @Test void invalidScheduleTimeReturnsHelpful400WithoutCallingAi() {
         var c=new DeviceAiController((turns,format)->{fail("invalid time must not reach AI");return "";},json);
         var error=assertThrows(ResponseStatusException.class,()->c.chat(input("내일 10-10시 테니스 추가해줘",List.of())));
