@@ -202,15 +202,17 @@ fun ScheduleScreen(model: ScheduleViewModel = viewModel(), reviewEvent: Long? = 
                     Text(detail.memo?.takeIf { it.isNotBlank() } ?: "메모가 없습니다.")
                     Text(if (detail.notificationEnabled) "종료 알림 켜짐 · 기기 알림 권한이 필요합니다." else "종료 알림 꺼짐", style = MaterialTheme.typography.bodySmall)
                     Button(onClick={openJournal("review","EVENT_REVIEW",detail)},enabled=!state.busy,modifier=Modifier.testTag("openReview")){Text("일정 후기 추가 / 수정")}
-                    val reminder=remember(detail.id,reminderRevision){LocalStore.get(appContext).get("reminder",detail.id,MemoReminder::class.java)}
+                    val reminder=remember(detail,reminderRevision){LocalStore.get(appContext).get("reminder",detail.id,MemoReminder::class.java)}
                     reminder?.let{Text("메모 리마인드: ${Instant.parse(it.at).atZone(ZoneId.systemDefault()).toLocalDateTime()}")}
                     Row {
                         TextButton(onClick={val now=LocalDateTime.now().plusHours(1)
                             android.app.DatePickerDialog(appContext,{_,y,m,d->android.app.TimePickerDialog(appContext,{_,h,min->
                                 val at=LocalDateTime.of(y,m+1,d,h,min).atZone(ZoneId.systemDefault()).toInstant()
-                                if(at>Instant.now()){MemoReminders.save(appContext,detail.id,at);reminderRevision++}else android.widget.Toast.makeText(appContext,"미래 시각을 선택하세요.",android.widget.Toast.LENGTH_SHORT).show()
+                                runCatching{MemoReminders.save(appContext,detail.id,at);reminderRevision++}.onFailure{
+                                    android.widget.Toast.makeText(appContext,it.message ?: "리마인드를 저장하지 못했어요.",android.widget.Toast.LENGTH_SHORT).show()
+                                }
                             },now.hour,now.minute,true).show()},now.year,now.monthValue-1,now.dayOfMonth).show()
-                        }){Text("메모 리마인드 설정")}
+                        },enabled=!state.busy&&detail.status!=EventStatus.COMPLETED&&detail.status!=EventStatus.CANCELED){Text("메모 리마인드 설정")}
                         if(reminder!=null) TextButton(onClick={MemoReminders.cancel(appContext,detail.id);reminderRevision++}){Text("해제")}
                     }
                     TextButton(onClick={openJournal("chat","EVENT_REVIEW",detail)},enabled=!state.busy){Text("이 일정으로 AI 대화")}

@@ -90,12 +90,13 @@ fun JournalScreen(model: JournalViewModel, events: List<Schedule>, close: () -> 
                         }
                     }
                     var message by rememberSaveable(state.chat?.conversation?.id ?: 0L) {mutableStateOf("")}
-                    OutlinedTextField(message,{message=it},enabled=!state.busy,label={Text("메시지")},
+                    OutlinedTextField(message,{message=it;dirty=it.isNotEmpty()},enabled=!state.busy,label={Text("메시지")},
                         modifier=Modifier.fillMaxWidth().testTag("chatInput"),maxLines=4)
                     Row {
-                        Button(onClick={model.send(message){message=""}},enabled=!state.busy&&message.isNotBlank()&&message.length<=4000,modifier=Modifier.testTag("sendChat")){Text("전송")}
-                        TextButton(onClick=model::generate,enabled=!state.busy,modifier=Modifier.testTag("generateDiary")){Text("이날 일기 초안 만들기")}
+                        Button(onClick={model.send(message){message="";dirty=false}},enabled=!state.busy&&message.isNotBlank()&&message.length<=4000,modifier=Modifier.testTag("sendChat")){Text("전송")}
+                        TextButton(onClick=model::generate,enabled=!state.busy&&message.isEmpty(),modifier=Modifier.testTag("generateDiary")){Text("이날 일기 초안 만들기")}
                     }
+                    if(message.isNotEmpty()) Text(if(message.length>4000) "메시지는 4,000자까지 입력할 수 있어요." else "초안을 만들려면 작성 중인 메시지를 먼저 전송하거나 지워 주세요.",style=MaterialTheme.typography.bodySmall)
                 }
                 "list" -> {
                     var query by rememberSaveable {mutableStateOf("")}
