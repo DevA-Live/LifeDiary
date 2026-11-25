@@ -8,6 +8,9 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,7 +38,10 @@ fun TimetableScreen(back: ()->Unit,changed: ()->Unit,model: TimetableViewModel=v
     var editId by remember {mutableStateOf<Long?>(null)}
     var deleteItem by remember {mutableStateOf<WeeklyRoutine?>(null)}
     var showExpired by remember {mutableStateOf(false)}
-    fun edit(item: WeeklyRoutine?,input: RoutineInput) {editId=item?.id;draft=input}
+    fun edit(item: WeeklyRoutine?,input: RoutineInput) {
+        editId=item?.id
+        draft=if(item==null)input else input.copy(times=(state.items.filter{it.id!=item.id&&it.title.trim()==item.title.trim()}.flatMap{it.input().weeklyTimes()}+input.weeklyTimes()).distinct().sortedBy{it.day})
+    }
     BackHandler {if(!state.busy) {if(draft!=null) draft=null else back()}}
     if(draft!=null) {
         RoutineEditor(draft!!,editId!=null,state.busy,state.error,{draft=null}) {input->
@@ -65,8 +71,9 @@ fun TimetableScreen(back: ()->Unit,changed: ()->Unit,model: TimetableViewModel=v
                 Row(Modifier.verticalScroll(vertical)) {
                     Column(Modifier.width(48.dp)) {repeat(24){hour->Text("%02d:00".format(hour),Modifier.height(64.dp),fontSize=10.sp)}}
                     repeat(7){day->
-                        val entries=items.filter{it.daysMask and (1 shl day)!=0}.map{it.copy(endMinute=min(it.endMinute,1440))} +
-                            items.filter{it.endMinute>1440&&it.daysMask and (1 shl ((day+6)%7))!=0}.map{it.copy(startMinute=0,endMinute=it.endMinute-1440)}
+                        val expanded=items.flatMap { routine->routine.input().weeklyTimes().map { t->routine.copy(daysMask=1 shl t.day,startMinute=t.startMinute,endMinute=t.endMinute) } }
+                        val entries=expanded.filter{it.daysMask and (1 shl day)!=0}.map{it.copy(endMinute=min(it.endMinute,1440))} +
+                            expanded.filter{it.endMinute>1440&&it.daysMask and (1 shl ((day+6)%7))!=0}.map{it.copy(startMinute=0,endMinute=it.endMinute-1440)}
                         var selection by remember {mutableStateOf<Pair<Int,Int>?>(null)}
                         Box(Modifier.width(96.dp).height(1536.dp).testTag("timetable-day-$day")
                             .pointerInput(state.busy) {
@@ -86,15 +93,17 @@ fun TimetableScreen(back: ()->Unit,changed: ()->Unit,model: TimetableViewModel=v
                             placements.forEach{(item,lane)->
                                 var delta by remember(item){mutableStateOf(0f)}
                                 Box(Modifier.offset(x=(lane*width).dp,y=(item.startMinute/60f*64).dp).width(width.dp).height(max(24f,(item.endMinute-item.startMinute)/60f*64).dp)
-                                    .padding(1.dp).background(categoryColor(item.category),RoundedCornerShape(4.dp)).testTag("routine-${item.id}-$day")
+                                    .padding(1.dp).background(routineColor(item.title),RoundedCornerShape(4.dp)).testTag("routine-${item.id}-$day")
                                     .clickable(enabled=!state.busy){val original=items.first{it.id==item.id};edit(original,original.input())}
                                     .pointerInput(item,state.busy){
                                         detectDragGesturesAfterLongPress(onDragStart={delta=0f},onDragCancel={delta=0f},onDragEnd={
-                                            if(!state.busy){val original=items.first{it.id==item.id};val duration=original.endMinute-original.startMinute;val shifted=(original.startMinute+((delta/64.dp.toPx()*60/15).roundToInt()*15)).coerceIn(0,1439)
-                                                edit(original,original.input().copy(startMinute=shifted,endMinute=shifted+duration))};delta=0f
+                                            if(!state.busy){val original=items.first{it.id==item.id};val movingDay=Integer.numberOfTrailingZeros(item.daysMask);val slot=original.input().weeklyTimes().first{it.day==movingDay&&(it.startMinute==item.startMinute||(item.startMinute==0&&it.endMinute>1440&&it.endMinute-1440==item.endMinute))};val duration=slot.endMinute-slot.startMinute;val shifted=(slot.startMinute+((delta/64.dp.toPx()*60/15).roundToInt()*15)).coerceIn(0,1439)
+                                                edit(original,original.input().copy(times=original.input().weeklyTimes().map{if(it==slot)it.copy(startMinute=shifted,endMinute=shifted+duration)else it}))};delta=0f
                                         }){change,drag->if(!state.busy){change.consume();delta+=drag.y}}
                                     }.padding(4.dp)) {
-                                    Column {Text(item.title,color=Color.White,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                    Column {Row(verticalAlignment=Alignment.CenterVertically) {
+                                        if(items.map{it.category}.distinct().size>1) Box(Modifier.size(9.dp).background(categoryColor(item.category),CircleShape).border(1.dp,Color.White,CircleShape).semantics{contentDescription=item.category.label}.testTag("routineCategory-${item.id}-$day"))
+                                        Text(item.title,color=Color.White,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
                                         Text("${minuteLabel(item.startMinute)}–${minuteLabel(item.endMinute)}",color=Color.White,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
                                 }
                             }
@@ -105,7 +114,7 @@ fun TimetableScreen(back: ()->Unit,changed: ()->Unit,model: TimetableViewModel=v
             }
             // A compact list also makes dense/overlapping entries accessible on small screens.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                items.forEach {item->OutlinedButton(onClick={deleteItem=item},enabled=!state.busy){Text("${item.title} · 관리")}}
+                items.distinctBy{it.title.trim()}.forEach {item->OutlinedButton(onClick={deleteItem=item},enabled=!state.busy){Text("${item.title.trim()} · 관리")}}
             }
         }
     }
@@ -119,17 +128,23 @@ fun TimetableScreen(back: ()->Unit,changed: ()->Unit,model: TimetableViewModel=v
 @OptIn(ExperimentalMaterial3Api::class,ExperimentalLayoutApi::class)
 @Composable
 private fun RoutineEditor(initial: RoutineInput,editing: Boolean,busy: Boolean,error: String?,back: ()->Unit,save: (RoutineInput)->Unit) {
-    var value by remember(initial){mutableStateOf(initial)}
+    var value by remember(initial){mutableStateOf(initial.copy(times=initial.weeklyTimes()))}
     var validation by remember {mutableStateOf<String?>(null)}
     var confirm by remember {mutableStateOf(false)}
     val context=LocalContext.current
     fun date(text: String,set: (String)->Unit){val d=LocalDate.parse(text);DatePickerDialog(context,{_,y,m,day->set(LocalDate.of(y,m+1,day).toString())},d.year,d.monthValue-1,d.dayOfMonth).show()}
-    fun time(minute: Int,isEnd: Boolean){TimePickerDialog(context,{_,h,m->val picked=h*60+m;value=if(isEnd)value.copy(endMinute=if(picked<=value.startMinute)picked+1440 else picked)else value.copy(startMinute=picked)},minute%1440/60,minute%60,true).show()}
+    fun updateTime(old: RoutineTime,slot: RoutineTime) {value=value.copy(times=value.weeklyTimes().map{if(it==old)slot else it})}
+    fun time(slot: RoutineTime,isEnd: Boolean){
+        val minute=if(isEnd)slot.endMinute else slot.startMinute
+        TimePickerDialog(context,{_,h,m->val picked=h*60+m
+            updateTime(slot,if(isEnd)slot.copy(endMinute=if(picked<=slot.startMinute)picked+1440 else picked)else slot.copy(startMinute=picked,endMinute=if(slot.endMinute%1440<=picked)slot.endMinute%1440+1440 else slot.endMinute%1440))
+        },minute%1440/60,minute%60,true).show()
+    }
     Scaffold(topBar={TopAppBar(title={Text(if(editing)"반복 일정 수정" else "반복 일정 추가")},navigationIcon={TextButton(onClick=back,enabled=!busy){Text("취소")}},actions={
         TextButton(enabled=!busy,onClick={
             validation=when {value.title.isBlank()||value.title.length>200->"이름을 1~200자로 입력하세요."
-                value.daysMask==0->"요일을 하나 이상 선택하세요."
-                value.endMinute<=value.startMinute||value.endMinute-value.startMinute>1440->"종료는 시작 이후 24시간 이내로 지정하세요."
+                value.weeklyTimes().isEmpty()->"요일을 하나 이상 선택하세요."
+                value.weeklyTimes().any{it.endMinute<=it.startMinute||it.endMinute-it.startMinute>1440}->"종료는 시작 이후 24시간 이내로 지정하세요."
                 LocalDate.parse(value.endsOn).isBefore(LocalDate.parse(value.startsOn))->"종료일은 시작일 이후로 지정하세요."
                 java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(value.startsOn),LocalDate.parse(value.endsOn))>730->"반복 기간은 최대 2년입니다."
                 else->null}
@@ -140,11 +155,25 @@ private fun RoutineEditor(initial: RoutineInput,editing: Boolean,busy: Boolean,e
         (validation?:error)?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         OutlinedTextField(value.title,{value=value.copy(title=it)},label={Text("일정 이름")},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("routineTitle"))
         Text("매주 반복할 요일")
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){weekNames.forEachIndexed {index,name->FilterChip(selected=value.daysMask and (1 shl index)!=0,onClick={value=value.copy(daysMask=value.daysMask xor (1 shl index))},enabled=!busy,label={Text(name)},modifier=Modifier.testTag("routineWeekday-$index"))}}
-        Row {TextButton(onClick={time(value.startMinute,false)},enabled=!busy,modifier=Modifier.testTag("routineStart")){Text("시작 ${minuteLabel(value.startMinute)}")};TextButton(onClick={time(value.endMinute,true)},enabled=!busy){Text("종료 ${minuteLabel(value.endMinute)}")}}
-        Text("양쪽 손잡이를 드래그해 시간을 조정할 수 있어요.",fontSize=12.sp)
-        Text("종료 시각이 시작보다 이르면 다음날 종료로 입력됩니다. 예: 22:00 → 다음날 02:00",fontSize=12.sp)
-        RangeSlider(value=value.startMinute.toFloat()..value.endMinute.toFloat(),onValueChange={range->value=value.copy(startMinute=((range.start/15).roundToInt()*15).coerceAtMost(1439),endMinute=(range.endInclusive/15).roundToInt()*15)},valueRange=0f..2880f,steps=191,enabled=!busy)
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){weekNames.forEachIndexed {index,name->
+            val selected=value.weeklyTimes().any{it.day==index}
+            FilterChip(selected=selected,onClick={
+                val times=if(selected)value.weeklyTimes().filter{it.day!=index} else value.weeklyTimes()+RoutineTime(index,initial.startMinute,initial.endMinute)
+                value=value.copy(times=times.sortedBy{it.day},daysMask=times.fold(0){mask,t->mask or (1 shl t.day)})
+            },enabled=!busy,label={Text(name)},modifier=Modifier.testTag("routineWeekday-$index"))
+        }}
+        Text("요일마다 다른 시간을 지정할 수 있어요. 하나의 일정으로 함께 저장됩니다.",fontSize=12.sp)
+        value.weeklyTimes().sortedBy{it.day}.forEachIndexed {index,slot->
+            Column(Modifier.fillMaxWidth().border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(8.dp)).padding(8.dp)) {
+                Text("${weekNames[slot.day]}요일",style=MaterialTheme.typography.titleSmall)
+                Row {
+                    TextButton(onClick={time(slot,false)},enabled=!busy,modifier=Modifier.testTag(if(index==0)"routineStart" else "routineStart-${slot.day}")){Text("시작 ${minuteLabel(slot.startMinute)}")}
+                    TextButton(onClick={time(slot,true)},enabled=!busy,modifier=Modifier.testTag("routineEnd-${slot.day}")){Text("종료 ${minuteLabel(slot.endMinute)}")}
+                }
+                RangeSlider(value=slot.startMinute.toFloat()..slot.endMinute.toFloat(),onValueChange={range->updateTime(slot,slot.copy(startMinute=((range.start/15).roundToInt()*15).coerceAtMost(1439),endMinute=(range.endInclusive/15).roundToInt()*15))},valueRange=0f..2880f,steps=191,enabled=!busy)
+            }
+        }
+        Text("종료가 시작보다 이르면 다음날 종료로 입력됩니다. 예: 22:00 → 다음날 02:00",fontSize=12.sp)
         Text("반복 기간 · 이 기간의 앞으로 남은 일정을 생성합니다.")
         TextButton(onClick={date(value.startsOn){value=value.copy(startsOn=it)}},enabled=!busy){Text("시작일 ${value.startsOn}")}
         TextButton(onClick={date(value.endsOn){value=value.copy(endsOn=it)}},enabled=!busy){Text("종료일 ${value.endsOn}")}
@@ -158,3 +187,12 @@ private fun RoutineEditor(initial: RoutineInput,editing: Boolean,busy: Boolean,e
     if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("앞으로의 반복 일정을 변경할까요?")},text={Text("이 시간표에서 생성한 미래의 미완료 일정을 새 설정으로 다시 만듭니다. 개별 수정한 미래 일정도 포함되며, 과거·완료·취소·후기 작성 일정은 보존합니다.")},
         confirmButton={TextButton(onClick={confirm=false;save(value.copy(title=value.title.trim()))},modifier=Modifier.testTag("confirmRoutineSave")){Text("변경")}},dismissButton={TextButton(onClick={confirm=false}){Text("취소")}})
 }
+
+// Stable across app restarts and independent of the category.
+fun routineColor(title: String): Color {
+    val palette=listOf(0xFF4266AF,0xFF8E5BAC,0xFF35836D,0xFFB07732,0xFFBA6172,0xFF347D91,0xFF756341,0xFF5C648D,0xFF9B4E3F,0xFF477044,0xFF865B79,0xFF326E71)
+    return Color(palette[Math.floorMod(title.trim().hashCode(),palette.size)])
+}
+
+
+

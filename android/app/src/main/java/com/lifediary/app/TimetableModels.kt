@@ -10,14 +10,17 @@ import kotlinx.coroutines.launch
 import retrofit2.http.*
 import java.time.*
 
+data class RoutineTime(val day: Int,val startMinute: Int,val endMinute: Int)
 data class RoutineInput(val title: String="",val daysMask: Int=1,val startMinute: Int=540,val endMinute: Int=600,
     val startsOn: String=LocalDate.now().toString(),val endsOn: String=LocalDate.now().plusWeeks(16).toString(),
     val zoneId: String=ZoneId.systemDefault().id,val location: String="",val memo: String="",
-    val category: Category=Category.OTHER,val notificationEnabled: Boolean=false)
+    val category: Category=Category.OTHER,val notificationEnabled: Boolean=false,val times: List<RoutineTime>?=null) {
+    fun weeklyTimes()=times ?: (0..6).filter{daysMask and (1 shl it)!=0}.map{RoutineTime(it,startMinute,endMinute)}
+}
 data class WeeklyRoutine(val id: Long,val title: String,val daysMask: Int,val startMinute: Int,val endMinute: Int,
     val startsOn: String,val endsOn: String,val zoneId: String,val location: String?,val memo: String?,
-    val category: Category,val notificationEnabled: Boolean) {
-    fun input()=RoutineInput(title,daysMask,startMinute,endMinute,startsOn,endsOn,zoneId,location.orEmpty(),memo.orEmpty(),category,notificationEnabled)
+    val category: Category,val notificationEnabled: Boolean,val times: List<RoutineTime>?=null) {
+    fun input()=RoutineInput(title,daysMask,startMinute,endMinute,startsOn,endsOn,zoneId,location.orEmpty(),memo.orEmpty(),category,notificationEnabled,times)
 }
 interface RoutineApi {
     @GET("api/routines") suspend fun list(): List<WeeklyRoutine>
@@ -33,11 +36,12 @@ class TimetableViewModel(app: Application): AndroidViewModel(app) {
     init {refresh()}
     fun refresh()=run {mutable.value=mutable.value.copy(items=local.routines())}
     fun save(id: Long?,input: RoutineInput,done: ()->Unit)=run {
-        local.saveRoutine(id,input)
+        local.saveRoutineGroup(id,input)
         mutable.value=mutable.value.copy(items=local.routines());EndNotifications.sync(getApplication(),local.schedules());done()
     }
     fun delete(id: Long,done: ()->Unit)=run {
-        local.deleteRoutine(id)
+        val title=local.routines().find{it.id==id}?.title?.trim()
+        local.transaction {local.routines().filter{it.title.trim()==title}.forEach{local.deleteRoutine(it.id)}}
         mutable.value=mutable.value.copy(items=local.routines());EndNotifications.sync(getApplication(),local.schedules());done()
     }
     private fun run(block: suspend ()->Unit) {
@@ -46,7 +50,7 @@ class TimetableViewModel(app: Application): AndroidViewModel(app) {
         viewModelScope.launch {
             try {block()} catch(e: CancellationException){throw e}
             catch(e: Exception){mutable.value=mutable.value.copy(error=if(e is retrofit2.HttpException)
-                "저장하지 못했습니다. 시간·기간을 확인하고 다시 시도하세요. (${e.code()})" else "서버 연결을 확인하고 다시 시도하세요.")}
+                "저장하지 못했습니다. 시간·기간을 확인하고 다시 시도하세요. (${e.code()})" else e.message ?: "기기에 저장하지 못했습니다. 다시 시도하세요.")}
             finally {mutable.value=mutable.value.copy(busy=false)}
         }
     }

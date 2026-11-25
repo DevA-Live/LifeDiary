@@ -19,7 +19,7 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun EventEditor(event: Schedule?, selected: LocalDate, busy: Boolean, serverError: String?, dismiss: () -> Unit, save: (ScheduleInput) -> Unit) {
+fun EventEditor(event: Schedule?, selected: LocalDate, busy: Boolean, serverError: String?, events: List<Schedule>, dismiss: () -> Unit, save: (ScheduleInput) -> Unit) {
     val context = LocalContext.current
     val zone = ZoneId.systemDefault()
     val initialStart = event?.startAt?.let { Instant.parse(it).atZone(zone).toLocalDateTime() } ?: selected.atTime(LocalTime.now().withSecond(0).withNano(0))
@@ -38,6 +38,16 @@ fun EventEditor(event: Schedule?, selected: LocalDate, busy: Boolean, serverErro
     var validation by remember { mutableStateOf<String?>(null) }
     var dirty by rememberSaveable { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
+    var pendingSave by remember {mutableStateOf<ScheduleInput?>(null)}
+    pendingSave?.let {input->
+        val conflicts=scheduleConflicts(input,events,event?.id)
+        AlertDialog(onDismissRequest={pendingSave=null},title={Text("겹치는 일정이 있어요")},
+            text={Column(Modifier.heightIn(max=300.dp).verticalScroll(rememberScrollState())) {
+                Text("숨긴 시간표도 포함해서 확인했어요. 그래도 저장할까요?")
+                conflicts.forEach{Text("• ${it.title} · ${it.timeLabel()}")}
+            }},confirmButton={TextButton(onClick={pendingSave=null;save(input)},modifier=Modifier.testTag("saveDespiteConflict")){Text("그래도 저장")}},
+            dismissButton={TextButton(onClick={pendingSave=null}){Text("돌아가서 수정")}})
+    }
     fun leave() { if (dirty) discard = true else dismiss() }
     BackHandler { if (!busy) leave() }
     fun changeStart(value: LocalDateTime) {
@@ -61,8 +71,9 @@ fun EventEditor(event: Schedule?, selected: LocalDate, busy: Boolean, serverErro
                 if (timed) require(zone.rules.getValidOffsets(startLocal).isNotEmpty()) { "이 시간은 현재 시간대에 존재하지 않습니다." }
                 if (timed && hasEnd) require(zone.rules.getValidOffsets(endLocal).isNotEmpty() && endLocal.atZone(zone).toInstant().isAfter(startLocal.atZone(zone).toInstant())) { "종료는 시작 시간 이후여야 합니다." }
                 validation = null
-                save(ScheduleInput(title.trim(), if (timed) startLocal.atZone(zone).toInstant().toString() else null,
-                    if (timed && hasEnd) endLocal.atZone(zone).toInstant().toString() else null, date, location.trim(), memo.trim(), Category.valueOf(category), EventStatus.valueOf(status), notification))
+                val input=ScheduleInput(title.trim(), if (timed) startLocal.atZone(zone).toInstant().toString() else null,
+                    if (timed && hasEnd) endLocal.atZone(zone).toInstant().toString() else null, date, location.trim(), memo.trim(), Category.valueOf(category), EventStatus.valueOf(status), notification)
+                if(scheduleConflicts(input,events,event?.id).isEmpty())save(input)else pendingSave=input
             } catch (e: IllegalArgumentException) { validation = e.message }
         }) { Text(if (busy) "저장 중" else "저장") }
     }) }) { padding ->

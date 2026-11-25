@@ -32,18 +32,33 @@ class LocalStore private constructor(context: Context): SQLiteOpenHelper(context
     }
     fun deleteSchedule(id: Long) = transaction {remove("schedule",id);remove("review",id);remove("reminder",id)}
     fun routines()=all("routine",WeeklyRoutine::class.java)
+    fun saveRoutineGroup(id: Long?,input: RoutineInput): WeeklyRoutine = transaction {
+        val oldTitle=routines().find{it.id==id}?.title?.trim()
+        val group=routines().filter{it.title.trim()==input.title.trim()||(oldTitle!=null&&it.title.trim()==oldTitle)}
+        val key=id?:group.firstOrNull()?.id
+        // Adding another block under an existing name adds to the same group.
+        val times=if(id==null) (group.flatMap{it.input().weeklyTimes()}+input.weeklyTimes()).distinct() else input.weeklyTimes()
+        group.filter{it.id!=key}.forEach {old->
+            removeFuture(old.id)
+            schedules().filter{it.routineId==old.id}.forEach{put("schedule",it.id,it.copy(routineId=key))}
+            remove("routine",old.id)
+        }
+        saveRoutine(key,input.copy(title=input.title.trim(),times=times))
+    }
     fun saveRoutine(id: Long?,i: RoutineInput): WeeklyRoutine = transaction {
-        require(i.title.isNotBlank()&&i.daysMask in 1..127&&i.startMinute in 0..1439&&i.endMinute>i.startMinute&&i.endMinute-i.startMinute<=1440)
+        val times=i.weeklyTimes()
+        require(i.title.isNotBlank()&&i.title.length<=200&&times.isNotEmpty()){"이름과 요일을 확인하세요."}
+        require(times.all{it.day in 0..6&&it.startMinute in 0..1439&&it.endMinute>it.startMinute&&it.endMinute-it.startMinute<=1440}){"요일별 시간은 시작 이후 24시간 이내로 지정하세요."}
         val first=LocalDate.parse(i.startsOn);val last=LocalDate.parse(i.endsOn)
         require(java.time.temporal.ChronoUnit.DAYS.between(first,last) in 0..730)
         val zone=ZoneId.of(i.zoneId);val key=id?:nextId()
-        val r=WeeklyRoutine(key,i.title,i.daysMask,i.startMinute,i.endMinute,i.startsOn,i.endsOn,i.zoneId,i.location,i.memo,i.category,i.notificationEnabled)
+        val r=WeeklyRoutine(key,i.title,times.fold(0){mask,t->mask or (1 shl t.day)},times.first().startMinute,times.first().endMinute,i.startsOn,i.endsOn,i.zoneId,i.location,i.memo,i.category,i.notificationEnabled,times)
         removeFuture(key)
         val retained=schedules().filter{it.routineId==key}.map{it.date}.toSet()
         var day=first
         while(day<=last) {
-            if(i.daysMask and (1 shl(day.dayOfWeek.value-1))!=0&&day.toString() !in retained) {
-                val start=day.atStartOfDay().plusMinutes(i.startMinute.toLong());val end=day.atStartOfDay().plusMinutes(i.endMinute.toLong())
+            times.filter{it.day==day.dayOfWeek.value-1&&day.toString() !in retained}.forEach {time->
+                val start=day.atStartOfDay().plusMinutes(time.startMinute.toLong());val end=day.atStartOfDay().plusMinutes(time.endMinute.toLong())
                 require(zone.rules.getValidOffsets(start).size==1&&zone.rules.getValidOffsets(end).size==1){"시간대 변경으로 모호한 시각입니다."}
                 if(start.atZone(zone).toInstant()>Instant.now()) {
                     val event=saveSchedule(null,ScheduleInput(i.title,start.atZone(zone).toInstant().toString(),end.atZone(zone).toInstant().toString(),day.toString(),i.location,i.memo,i.category,EventStatus.UPCOMING,i.notificationEnabled)).copy(routineId=key)
@@ -60,3 +75,4 @@ class LocalStore private constructor(context: Context): SQLiteOpenHelper(context
         fun get(context: Context): LocalStore=instance?:synchronized(this){instance?:LocalStore(context).also{instance=it}}
     }
 }
+

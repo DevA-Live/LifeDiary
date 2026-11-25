@@ -86,6 +86,9 @@ fun ScheduleScreen(model: ScheduleViewModel = viewModel(), reviewEvent: Long? = 
     val journal: JournalViewModel = viewModel()
     val journalState by journal.state.collectAsStateWithLifecycle()
     val appContext = LocalContext.current
+    val calendarPreferences=remember{appContext.getSharedPreferences("calendar_display",0)}
+    var showTimetable by rememberSaveable {mutableStateOf(calendarPreferences.getBoolean("show_timetable",false))}
+    val calendarEvents=state.items.filter{showTimetable||it.routineId==null}
     var notificationSettings by remember { mutableStateOf(false) }
     var notificationEnabled by remember { mutableStateOf(EndNotifications.enabled(appContext)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { EndNotifications.restore(appContext) }
@@ -118,7 +121,7 @@ fun ScheduleScreen(model: ScheduleViewModel = viewModel(), reviewEvent: Long? = 
     }
     if (screen == "editor") {
         val event = state.items.find { it.id == editingId }
-        EventEditor(event, selected, state.busy, state.error, { screen = if (detailId != null) "detail" else "calendar"; model.clearError() }) { input ->
+        EventEditor(event, selected, state.busy, state.error, state.items, { screen = if (detailId != null) "detail" else "calendar"; model.clearError() }) { input ->
             model.save(editingId, input) { selectedText = input.date; monthText = YearMonth.from(LocalDate.parse(input.date)).toString(); screen = "calendar"; detailId = null }
         }
         return
@@ -245,13 +248,17 @@ fun ScheduleScreen(model: ScheduleViewModel = viewModel(), reviewEvent: Long? = 
                     Spacer(Modifier.weight(1f))
                     CalendarMode.entries.forEach { item -> TextButton(onClick = { modeName = item.name }, modifier = Modifier.width(48.dp).testTag("mode-${item.name}"), contentPadding = PaddingValues(0.dp)) { Text(item.label, fontWeight = if (item == mode) FontWeight.Bold else FontWeight.Normal) } }
                 }
+                Row(Modifier.fillMaxWidth().padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("시간표 일정 표시",Modifier.weight(1f))
+                    Switch(checked=showTimetable,onCheckedChange={showTimetable=it;calendarPreferences.edit().putBoolean("show_timetable",it).apply()},modifier=Modifier.testTag("showTimetable"))
+                }
                 LazyColumn(Modifier.fillMaxSize().testTag("calendarList")) {
                     item {
                         var drag = 0f
                         Column(Modifier.pointerInput(monthText, selectedText, modeName) {
                             detectHorizontalDragGestures(onDragStart = { drag = 0f }, onHorizontalDrag = { change, delta -> change.consume(); drag += delta }, onDragEnd = { if (kotlin.math.abs(drag) > 80) move(if (drag < 0) 1 else -1) })
                         }) {
-                            if (mode != CalendarMode.DAY) CalendarGrid(month, selected, mode, state.items) { day -> selectedText = day.toString(); monthText = YearMonth.from(day).toString() }
+                            if (mode != CalendarMode.DAY) CalendarGrid(month, selected, mode, calendarEvents) { day -> selectedText = day.toString(); monthText = YearMonth.from(day).toString() }
                         }
                         HorizontalDivider()
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -259,8 +266,8 @@ fun ScheduleScreen(model: ScheduleViewModel = viewModel(), reviewEvent: Long? = 
                             TextButton(onClick = model::refresh, enabled = !state.busy) { Text("새로고침") }
                         }
                     }
-                    val daily = state.items.filter { it.occursOn(selected) }.sortedWith(compareBy<Schedule> { it.startAt ?: "" }.thenBy { it.id })
-                    if (daily.isEmpty()) item { Text("이날은 일정이 없습니다.\n+ 버튼으로 하루를 채워보세요.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    val daily = calendarEvents.filter { it.occursOn(selected) }.sortedWith(compareBy<Schedule> { it.startAt ?: "" }.thenBy { it.id })
+                    if (daily.isEmpty()) item { Text(if(!showTimetable&&state.items.any{it.routineId!=null&&it.occursOn(selected)}) "시간표 일정은 숨겨져 있습니다. 위 스위치로 표시할 수 있어요." else "이날은 일정이 없습니다.\n+ 버튼으로 하루를 채워보세요.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(daily, key = { it.id }) { event ->
                         Card(onClick = { detailId = event.id; screen = "detail"; model.clearError() }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().testTag("event-${event.id}"), colors = CardDefaults.cardColors(containerColor = categoryColor(event.category).copy(alpha = .08f))) {
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
