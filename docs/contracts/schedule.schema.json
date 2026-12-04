@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Common schedule snapshot",
+  "description": "P2-0 proposed response contract only; endpoint not implemented.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "revision",
+    "title",
+    "timeType",
+    "date",
+    "endDateExclusive",
+    "startAt",
+    "endAt",
+    "zoneId",
+    "category",
+    "status",
+    "memo",
+    "location",
+    "notificationEnabled"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "timeType": {
+      "enum": [
+        "TIMED",
+        "DATE_ONLY",
+        "ALL_DAY"
+      ]
+    },
+    "date": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "endDateExclusive": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "startAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "endAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "zoneId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "category": {
+      "enum": [
+        "SCHOOL",
+        "WORK",
+        "APPOINTMENT",
+        "EXERCISE",
+        "PERSONAL",
+        "OTHER"
+      ]
+    },
+    "status": {
+      "enum": [
+        "UPCOMING",
+        "COMPLETED",
+        "CANCELED"
+      ]
+    },
+    "memo": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "location": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "notificationEnabled": {
+      "type": "boolean"
+    }
+  }
+}

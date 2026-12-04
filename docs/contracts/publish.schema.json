@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Explicit draft publication request",
+  "description": "P2-0 proposed contract only; endpoint not implemented.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operationId",
+    "draftRevision",
+    "basePublishedRevision"
+  ],
+  "properties": {
+    "operationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "draftRevision": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "basePublishedRevision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    }
+  }
+}

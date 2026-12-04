@@ -1,0 +1,159 @@
+{
+  "timetable": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "revision": "9007199254740993",
+    "title": "합성 과목",
+    "zoneId": "Asia/Seoul",
+    "startsOn": "2026-12-01",
+    "endsOn": "2027-02-28",
+    "slots": [
+      {
+        "slotId": "00000000-0000-4000-8000-000000000002",
+        "dayOfWeek": 2,
+        "startMinute": 900,
+        "endMinute": 975,
+        "endDayOffset": 0
+      },
+      {
+        "slotId": "00000000-0000-4000-8000-000000000003",
+        "dayOfWeek": 4,
+        "startMinute": 990,
+        "endMinute": 1035,
+        "endDayOffset": 0
+      },
+      {
+        "slotId": "00000000-0000-4000-8000-000000000004",
+        "dayOfWeek": 5,
+        "startMinute": 1380,
+        "endMinute": 60,
+        "endDayOffset": 1
+      }
+    ]
+  },
+  "manualDraft": {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "revision": "1",
+    "date": "2026-12-01",
+    "title": "",
+    "content": "",
+    "state": "DRAFT",
+    "basePublishedRevision": "0",
+    "origin": "MANUAL",
+    "generationId": null,
+    "sourceRefs": []
+  },
+  "aiDraft": {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "revision": "2",
+    "date": "2026-12-01",
+    "title": "합성 일기",
+    "content": "합성 테스트 기록",
+    "state": "DRAFT",
+    "basePublishedRevision": "1",
+    "origin": "AI_RECORDS",
+    "generationId": "00000000-0000-4000-8000-000000000007",
+    "sourceRefs": [
+      {
+        "type": "REVIEW",
+        "id": "00000000-0000-4000-8000-000000000008",
+        "revision": "3"
+      }
+    ]
+  },
+  "publish": {
+    "operationId": "00000000-0000-4000-8000-000000000009",
+    "draftRevision": "2",
+    "basePublishedRevision": "1"
+  },
+  "operation": {
+    "operationId": "00000000-0000-4000-8000-000000000010",
+    "entityType": "DIARY_DRAFT",
+    "entityId": "00000000-0000-4000-8000-000000000006",
+    "action": "UPDATE",
+    "baseRevision": "2",
+    "payload": {
+      "title": "합성 수정",
+      "content": "개인 기록이 아닌 검증 예제"
+    }
+  },
+  "diaryRevision": {
+    "revisionId": "00000000-0000-4000-8000-000000000012",
+    "entryId": "00000000-0000-4000-8000-000000000011",
+    "revision": "2",
+    "date": "2026-12-01",
+    "title": "합성 일기",
+    "content": "합성 테스트 기록",
+    "origin": "AI_RECORDS",
+    "generationId": "00000000-0000-4000-8000-000000000007",
+    "sourceRefs": [
+      {
+        "type": "REVIEW",
+        "id": "00000000-0000-4000-8000-000000000008",
+        "revision": "3"
+      }
+    ],
+    "createdAt": "2026-11-27T12:00:00Z"
+  },
+  "published": {
+    "id": "00000000-0000-4000-8000-000000000011",
+    "state": "PUBLISHED",
+    "revision": "2",
+    "date": "2026-12-01",
+    "currentRevisionId": "00000000-0000-4000-8000-000000000012",
+    "approvedRevision": "2",
+    "approval": {
+      "actorId": "00000000-0000-4000-8000-000000000013",
+      "approvedAt": "2026-11-27T12:00:00Z",
+      "draftId": "00000000-0000-4000-8000-000000000006",
+      "draftRevision": "2"
+    }
+  },
+  "timedSchedule": {
+    "id": "00000000-0000-4000-8000-000000000014",
+    "revision": "1",
+    "title": "합성 일정",
+    "timeType": "TIMED",
+    "date": null,
+    "endDateExclusive": null,
+    "startAt": "2026-12-01T11:00:00Z",
+    "endAt": "2026-12-01T13:00:00Z",
+    "zoneId": "Asia/Seoul",
+    "category": "OTHER",
+    "status": "UPCOMING",
+    "memo": "",
+    "location": "",
+    "notificationEnabled": false
+  },
+  "dateOnlySchedule": {
+    "id": "00000000-0000-4000-8000-000000000015",
+    "revision": "1",
+    "title": "합성 일정",
+    "timeType": "DATE_ONLY",
+    "date": "2026-12-01",
+    "endDateExclusive": null,
+    "startAt": null,
+    "endAt": null,
+    "zoneId": null,
+    "category": "OTHER",
+    "status": "UPCOMING",
+    "memo": "",
+    "location": "",
+    "notificationEnabled": false
+  },
+  "allDaySchedule": {
+    "id": "00000000-0000-4000-8000-000000000016",
+    "revision": "1",
+    "title": "합성 일정",
+    "timeType": "ALL_DAY",
+    "date": "2026-12-01",
+    "endDateExclusive": "2026-12-03",
+    "startAt": null,
+    "endAt": null,
+    "zoneId": null,
+    "category": "OTHER",
+    "status": "UPCOMING",
+    "memo": "",
+    "location": "",
+    "notificationEnabled": false
+  }
+}

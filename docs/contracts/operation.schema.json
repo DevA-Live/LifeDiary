@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Versioned update request",
+  "description": "P2-0 proposed contract only; endpoint not implemented.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operationId",
+    "entityType",
+    "entityId",
+    "action",
+    "baseRevision",
+    "payload"
+  ],
+  "properties": {
+    "operationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "entityType": {
+      "enum": [
+        "TIMETABLE",
+        "DIARY_DRAFT"
+      ]
+    },
+    "entityId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "action": {
+      "const": "UPDATE"
+    },
+    "baseRevision": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}
