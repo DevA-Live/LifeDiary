@@ -1,0 +1,10 @@
+import {describe,it,expect,vi} from 'vitest';
+import {LatestRead,ScheduleReads,type ReadState} from './serverReads';
+function deferred<T>(){let resolve!:(v:T)=>void;let reject!:(e:unknown)=>void;const promise=new Promise<T>((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
+describe('account server refresh boundary',()=>{
+ it('uses authenticated existing schedule and review paths',async()=>{const get=vi.fn().mockResolvedValue([]);const reads=new ScheduleReads({get});await reads.list();await reads.review(42);expect(get.mock.calls.map(c=>c[0])).toEqual(['/schedules','/schedules/42/review']);});
+ it('newer snapshot replaces deleted records rather than merging them back',async()=>{let state:ReadState<number[]>={status:'idle'};const read=new LatestRead<number[]>(s=>state=s);read.setScope('A');await read.refresh(async()=>[1]);await read.refresh(async()=>[]);expect(state).toEqual({status:'ready',data:[]});});
+ it('ignores an older response arriving after refresh',async()=>{let state:ReadState<string>={status:'idle'};const read=new LatestRead<string>(s=>state=s);read.setScope('A');const old=deferred<string>();const pending=read.refresh(()=>old.promise);await read.refresh(async()=>'new');old.resolve('old');await pending;expect(state.data).toBe('new');});
+ it('drops account A response after account switch',async()=>{let state:ReadState<string>={status:'idle'};const read=new LatestRead<string>(s=>state=s);read.setScope('A');const old=deferred<string>();const pending=read.refresh(()=>old.promise);read.setScope('B');old.resolve('private A');await pending;expect(state).toEqual({status:'idle'});});
+ it('shows network failure and fetches fresh data after reconnect',async()=>{let state:ReadState<string>={status:'idle'};const read=new LatestRead<string>(s=>state=s);read.setScope('A');await read.refresh(async()=>{throw new Error('offline')});expect(state.status).toBe('error');await read.refresh(async()=>'latest');expect(state).toEqual({status:'ready',data:'latest'});});
+});
