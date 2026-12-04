@@ -161,6 +161,7 @@ fun ScheduleScreen(model: ScheduleViewModel = viewModel(), reviewEvent: Long? = 
             NavigationDrawerItem(label={Text("Diary")},selected=false,onClick={openJournal("list","DIARY");scope.launch{drawerState.close()}})
             NavigationDrawerItem(label={Text("지난 AI 대화")},selected=false,onClick={openJournal("history","GENERAL");scope.launch{drawerState.close()}})
             NavigationDrawerItem(label={Text("기존 서버 기록 가져오기")},selected=false,onClick={importConfirm=true})
+            NavigationDrawerItem(label={Text("계정 일정 동기화")},selected=false,onClick={appContext.startActivity(android.content.Intent(appContext,AccountSyncActivity::class.java))})
             NavigationDrawerItem(label={Text("알림 설정")},selected=false,onClick={notificationSettings=true;scope.launch{drawerState.close()}})
             HorizontalDivider(Modifier.padding(vertical = 16.dp))
             CalendarMode.entries.forEach { item ->

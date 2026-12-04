@@ -135,6 +135,7 @@ import Combine
     func sessions() async throws -> [LoginSession] { try await accountRepository().sessions() }
     func revoke(_ id: UUID) async throws { try await accountRepository().revoke(id) }
 
+    func scheduleSyncRepository() throws -> AccountRepository { try accountRepository() }
     private func accountRepository() throws -> AccountRepository {
         guard accountMode, let remote else { throw AppError("계정 서버를 설정하세요.") }
         return remote

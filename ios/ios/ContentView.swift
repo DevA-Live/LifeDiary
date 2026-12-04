@@ -25,6 +25,9 @@ struct ContentView: View {
                         .tabItem { Label("일기", systemImage: "book.closed") }.tag(1)
                     NavigationStack { HistoryView() }
                         .tabItem { Label("대화", systemImage: "bubble.left.and.bubble.right") }.tag(2)
+                    if model.account != nil {
+                        NavigationStack { SharedSchedulesView() }.tabItem { Label("동기화",systemImage:"arrow.triangle.2.circlepath") }.tag(4)
+                    }
                     NavigationStack { SettingsView() }
                         .tabItem { Label("설정", systemImage: "gearshape") }.tag(3)
                 }

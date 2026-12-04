@@ -29,6 +29,8 @@ import Foundation
         try await api.act(prefix + (all ? "auth/logout-all" : "auth/logout"), "POST")
     }
 
+    func pullSchedules(_ cursor:String) async throws -> SharedPull { try await api.get(prefix + "sync/pull",query:[URLQueryItem(name:"cursor",value:cursor)]) }
+    func pushSchedule(_ op:SharedOperation) async throws -> SharedAck { try await api.send(prefix + "sync/push",op) }
     func schedules() async throws -> [Event] { try await api.get(prefix + "schedules") }
     func schedule(_ id: Int64) async throws -> Event { try await api.get(schedulePath(id)) }
     func save(_ event: Event) async throws -> Event {

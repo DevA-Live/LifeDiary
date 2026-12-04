@@ -26,7 +26,7 @@ android {
             matchingFallbacks += "debug"
         }
     }
-    sourceSets.getByName("qa").manifest.srcFile("src/debug/AndroidManifest.xml")
+    sourceSets.getByName("qa").manifest.srcFile("src/qa/AndroidManifest.xml")
     testBuildType = "qa"
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
     kotlinOptions { jvmTarget = "21" }
