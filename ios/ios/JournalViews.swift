@@ -122,8 +122,8 @@ struct DiaryDetail: View {
                 Section("이날 일정") {
                     let events = dayDate(date).map { day in model.events.filter { $0.occurs(on: day) } } ?? []
                     if events.isEmpty { Text("일정 없음").foregroundStyle(.secondary) }
-                    ForEach(events) { event in
-                        NavigationLink { EventDetail(id: event.id) } label: { EventRow(event: event) }
+                    ForEach(events, id: \.calendarID) { event in
+                        NavigationLink { EventDetail(id: event.calendarID) } label: { EventRow(event: event) }
                     }
                 }
                 Section {

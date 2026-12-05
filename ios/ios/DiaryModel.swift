@@ -7,6 +7,7 @@ import Combine
     @Published private(set) var diaries: [Diary] = []
     @Published private(set) var conversations: [Conversation] = []
     @Published private(set) var account: Account?
+    @Published private(set) var scheduleStore: SharedScheduleStore?
     @Published private(set) var accountMode = false
     @Published private(set) var loaded = false
     @Published private(set) var busy = false
@@ -17,11 +18,16 @@ import Combine
     private var db: LocalDatabase?
     private var local = DeviceRecords()
     private var remote: AccountRepository?
+    private var scheduleSubscription: AnyCancellable?
+    private var numericEvents: [Event] = []
+    private var refreshingNotifications = false
+    private var notificationsChanged = false
     private let prefs: UserDefaults
     private let testProfile: UUID?
     var origin: String { prefs.string(forKey: "origin") ?? "" }
     var needsLogin: Bool { accountMode && account == nil }
-    var namespace: String {
+    var namespace: String { namespace(for: account) }
+    private func namespace(for account: Account?) -> String {
         let scope = account.map { "\(origin)|\($0.id.uuidString)" } ?? "device"
         return testProfile.map { "test|\($0)|" + scope } ?? scope
     }
@@ -110,8 +116,16 @@ import Combine
 
     private func identify() async throws {
         do {
-            let profile = try await accountRepository().profile()
+            let repository = try accountRepository()
+            let profile = try await repository.profile()
+            clearLists()
+            let store = try SharedScheduleStore(repository: repository, account: profile.id,
+                                                namespace: namespace(for: profile))
             account = profile
+            scheduleStore = store
+            scheduleSubscription = store.$state.sink { [weak self] state in
+                self?.publishAccountEvents(state)
+            }
         } catch let failure as APIError where failure.status == 401 {
             try remote?.clearSession()
             account = nil
@@ -135,7 +149,6 @@ import Combine
     func sessions() async throws -> [LoginSession] { try await accountRepository().sessions() }
     func revoke(_ id: UUID) async throws { try await accountRepository().revoke(id) }
 
-    func scheduleSyncRepository() throws -> AccountRepository { try accountRepository() }
     private func accountRepository() throws -> AccountRepository {
         guard accountMode, let remote else { throw AppError("계정 서버를 설정하세요.") }
         return remote
@@ -153,12 +166,16 @@ import Combine
             try await identify()
         }
         let repository = try accountRepository()
+        guard let store = scheduleStore else { throw ExpiredSession() }
+        async let sync: Void = store.sync()
         async let schedules = repository.schedules()
         async let timetable = repository.routines()
         async let journal = repository.diaries()
         async let chats = repository.conversations()
-        let snapshot = try await (schedules, timetable, journal, chats)
-        events = snapshot.0
+        let snapshot = try await (schedules, timetable, journal, chats, sync)
+        guard scheduleStore === store else { return }
+        numericEvents = snapshot.0
+        publishAccountEvents(store.state)
         routines = snapshot.1
         diaries = snapshot.2
         conversations = snapshot.3
@@ -166,6 +183,10 @@ import Combine
     }
 
     private func clearLists() {
+        scheduleSubscription = nil
+        scheduleStore?.stop()
+        scheduleStore = nil
+        numericEvents = []
         events = []
         routines = []
         diaries = []
@@ -177,6 +198,13 @@ import Combine
         routines = local.routines
         diaries = local.diaries.sorted { $0.date > $1.date }
         conversations = local.chats.map(\.conversation).sorted { $0.id > $1.id }
+    }
+
+    private func publishAccountEvents(_ state: SharedState) {
+        let updated = numericEvents + state.visibleRows.compactMap { $0.calendarEvent }
+        guard updated != events else { return }
+        events = updated
+        Task { await updateNotifications() }
     }
 
     private func commit(_ edit: (inout DeviceRecords) throws -> Void) throws {
@@ -196,13 +224,17 @@ import Combine
         guard baseline == current else { throw AppError("일정이 다른 곳에서 변경되었습니다. 새로고침한 뒤 다시 시도하세요.") }
     }
 
-    func saveEvent(_ input: Event, expected: Event? = nil) async throws {
-        var value = try input.validated()
-        if accountMode {
+    func saveEvent(_ input: Event, expected: Event? = nil, createNumericEvent: Bool = false) async throws {
+        let shared = accountMode && ((expected == nil && !createNumericEvent) || input.sharedID != nil)
+        var value = try input.validated(forSharedCalendar: shared)
+        if shared {
+            try queueSchedule(value, action: expected == nil ? "CREATE" : "UPDATE", expected: expected)
+        } else if accountMode {
             if let expected { try await assertCurrent(expected) }
             let saved = try await accountRepository().save(value)
-            events.removeAll { $0.id == saved.id }
-            events.append(saved)
+            numericEvents.removeAll { $0.id == saved.id }
+            numericEvents.append(saved)
+            if let store = scheduleStore { publishAccountEvents(store.state) }
         } else {
             try commit { records in
                 if value.id == 0 { value.id = records.nextID() }
@@ -223,16 +255,29 @@ import Combine
     }
 
     func deleteEvent(_ event: Event) async throws {
-        if accountMode {
+        if accountMode && event.sharedID != nil {
+            try queueSchedule(event, action: "DELETE", expected: event)
+        } else if accountMode {
             try await assertCurrent(event)
             try await accountRepository().deleteSchedule(event.id)
-            events.removeAll { $0.id == event.id }
+            numericEvents.removeAll { $0.id == event.id }
+            if let store = scheduleStore { publishAccountEvents(store.state) }
         } else { try commit { $0.deleteEvent(event) } }
         try Notifications.setReminder(nil, for: event, namespace: namespace)
         await updateNotifications()
     }
 
+    private func queueSchedule(_ event: Event, action: String, expected: Event?) throws {
+        guard let store = scheduleStore else { throw ExpiredSession() }
+        let id = event.sharedID ?? UUID().uuidString.lowercased()
+        let operation = SharedOperation(entityId: id, action: action, baseRevision: expected?.sharedRevision,
+                                        payload: action == "DELETE" ? nil : event.sharedPayload)
+        try store.enqueue(operation)
+        Task { await store.sync() }
+    }
+
     func review(_ event: Event) async throws -> Review? {
+        guard event.sharedID == nil else { throw AppError("공유 일정은 서버 후기를 지원하지 않습니다.") }
         if accountMode {
             let value = try await accountRepository().review(event.id)
             if value?.mood != nil { Notifications.markReviewed(event, namespace: namespace) }
@@ -242,6 +287,7 @@ import Combine
     }
 
     func saveReview(_ review: Review, for event: Event, expected: Review?) async throws {
+        guard event.sharedID == nil else { throw AppError("공유 일정은 서버 후기를 지원하지 않습니다.") }
         guard review.mood != nil, (review.quickMemo ?? "").utf16.count <= 4000 else { throw AppError("감정을 선택하고 메모를 4,000자 이내로 작성하세요.") }
         if accountMode {
             let repository = try accountRepository()
@@ -492,7 +538,14 @@ import Combine
     }
 
     func updateNotifications() async {
-        await Notifications.sync(events: events, namespace: namespace, enabled: endAlerts,
-                                 reviewed: accountMode ? [] : Set(local.reviews.keys))
+        notificationsChanged = true
+        guard !refreshingNotifications else { return }
+        refreshingNotifications = true
+        repeat {
+            notificationsChanged = false
+            await Notifications.sync(events: events, namespace: namespace, enabled: endAlerts,
+                                     reviewed: accountMode ? [] : Set(local.reviews.keys))
+        } while notificationsChanged
+        refreshingNotifications = false
     }
 }

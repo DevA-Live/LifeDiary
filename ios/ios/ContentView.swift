@@ -25,8 +25,9 @@ struct ContentView: View {
                         .tabItem { Label("일기", systemImage: "book.closed") }.tag(1)
                     NavigationStack { HistoryView() }
                         .tabItem { Label("대화", systemImage: "bubble.left.and.bubble.right") }.tag(2)
-                    if model.account != nil {
-                        NavigationStack { SharedSchedulesView() }.tabItem { Label("동기화",systemImage:"arrow.triangle.2.circlepath") }.tag(4)
+                    if let store = model.scheduleStore {
+                        NavigationStack { SharedSchedulesView(store: store) }
+                            .tabItem { Label("동기화", systemImage: "arrow.triangle.2.circlepath") }.tag(4)
                     }
                     NavigationStack { SettingsView() }
                         .tabItem { Label("설정", systemImage: "gearshape") }.tag(3)
@@ -45,8 +46,8 @@ struct ContentView: View {
         .onChange(of: model.busy) { _, busy in if !busy { routeNotification() } }
         .sheet(item: $activeNotification) { item in
             NavigationStack {
-                if let event = model.events.first(where: { $0.id == item.id }) {
-                    if item.isReview { ReviewEditor(event: event) }
+                if let event = model.events.first(where: { $0.calendarID == item.id }) {
+                    if item.isReview && event.sharedID == nil { ReviewEditor(event: event) }
                     else { EventDetail(id: item.id) }
                 } else { ContentUnavailableView("일정을 찾을 수 없습니다", systemImage: "calendar.badge.exclamationmark") }
             }
@@ -92,12 +93,13 @@ struct CalendarView: View {
     @State private var mode = CalendarMode.month
     @AppStorage("showRoutines") private var showRoutines = true
     @State private var newEvent = false
+    @State private var createNumericEvent = false
     @State private var destination: CalendarDestination?
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
 
     private var visible: [Event] { model.events.filter { showRoutines || $0.routineId == nil } }
     private var events: [Event] {
-        visible.filter { $0.occurs(on: selected) }.sorted { ($0.start ?? .distantPast, $0.id) < ($1.start ?? .distantPast, $1.id) }
+        visible.filter { $0.occurs(on: selected) }.sorted { ($0.start ?? .distantPast, $0.calendarID) < ($1.start ?? .distantPast, $1.calendarID) }
     }
     private var days: [Date] {
         let cal = calendar()
@@ -115,6 +117,7 @@ struct CalendarView: View {
     var body: some View {
         List {
             OperationFeedback(showsProgress: false)
+            if let store = model.scheduleStore { SharedCalendarStatus(store: store) }
             Section {
                 Picker("캘린더 보기", selection: $mode) {
                     ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -135,8 +138,8 @@ struct CalendarView: View {
                     Label("선택한 날짜에 일정이 없습니다.", systemImage: "calendar")
                         .foregroundStyle(.secondary).font(.subheadline)
                 }
-                ForEach(events) { event in
-                    NavigationLink { EventDetail(id: event.id) } label: { EventRow(event: event) }
+                ForEach(events, id: \.calendarID) { event in
+                    NavigationLink { EventDetail(id: event.calendarID) } label: { EventRow(event: event) }
                 }
             }
         }
@@ -152,17 +155,24 @@ struct CalendarView: View {
             ToolbarItem(placement: .topBarLeading) { Button("오늘") { selected = .now } }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
+                    if model.account != nil {
+                        Button("기존 계정 일정 추가") { createNumericEvent = true; newEvent = true }
+                    }
                     Button("시간표") { destination = .timetable }
                     Button("선택한 날짜로 AI 대화") { destination = .chat(dayKey(selected)) }
                     Toggle("시간표 일정 표시", isOn: $showRoutines)
                     Button("새로고침") { Task { await model.run { try await model.refresh() } } }
                 } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("캘린더 메뉴") }
                 .accessibilityIdentifier("calendar-menu")
-                Button { newEvent = true } label: { Image(systemName: "plus").accessibilityLabel("일정 추가") }
+                Button { createNumericEvent = false; newEvent = true } label: {
+                    Image(systemName: "plus").accessibilityLabel("일정 추가")
+                }
             }
         }
         .refreshable { await model.run { try await model.refresh() } }
-        .sheet(isPresented: $newEvent) { NavigationStack { EventEditor(selected: selected) } }
+        .sheet(isPresented: $newEvent) {
+            NavigationStack { EventEditor(selected: selected, createNumericEvent: createNumericEvent) }
+        }
         .navigationDestination(item: $destination) { item in
             switch item {
             case .timetable: TimetableView()
@@ -182,7 +192,7 @@ struct CalendarView: View {
                     VStack(spacing: 3) {
                         Text(day.formatted(.dateTime.day())).fontWeight(calendar().isDateInToday(day) ? .bold : .regular)
                         HStack(spacing: 3) {
-                            ForEach(entries.prefix(3)) { event in Circle().fill(event.category.tint).frame(width: 4, height: 4) }
+                            ForEach(entries.prefix(3), id: \.calendarID) { event in Circle().fill(event.category.tint).frame(width: 4, height: 4) }
                         }.frame(height: 5)
                     }
                     .frame(maxWidth: .infinity, minHeight: 39)
@@ -207,6 +217,24 @@ struct CalendarView: View {
     private func move(_ direction: Int) {
         let unit: Calendar.Component = mode == .month ? .month : mode == .week ? .weekOfYear : .day
         selected = calendar().date(byAdding: unit, value: direction, to: selected) ?? selected
+    }
+}
+
+private struct SharedCalendarStatus: View {
+    @ObservedObject var store: SharedScheduleStore
+
+    var body: some View {
+        if !store.state.outbox.isEmpty {
+            NavigationLink {
+                SharedSchedulesView(store: store)
+            } label: {
+                if store.state.conflicts.isEmpty {
+                    Label("전송 대기 중인 변경 \(store.state.outbox.count)개", systemImage: "arrow.triangle.2.circlepath")
+                } else {
+                    Label("일정 충돌 \(store.state.conflicts.count)개", systemImage: "exclamationmark.triangle")
+                }
+            }
+        }
     }
 }
 

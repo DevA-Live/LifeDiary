@@ -2,7 +2,7 @@ import SwiftUI
 import UserNotifications
 
 struct NotificationRoute: Identifiable, Equatable {
-    var id: Int64
+    var id: String
     var isReview: Bool
     var namespace: String
 }
@@ -21,7 +21,8 @@ final class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotific
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        guard let id = (info["event"] as? NSNumber)?.int64Value, let namespace = info["namespace"] as? String else { return }
+        let eventID = (info["event"] as? String) ?? (info["event"] as? NSNumber)?.stringValue
+        guard let id = eventID, let namespace = info["namespace"] as? String else { return }
         let route = NotificationRoute(id: id, isReview: info["review"] as? Bool ?? false, namespace: namespace)
         await MainActor.run {
             Self.route = route
@@ -43,14 +44,14 @@ extension Notification.Name {
     }
 
     static func reminder(for event: Event, namespace: String) -> Date? {
-        defaults.dictionary(forKey: "memo|" + namespace)?[String(event.id)] as? Date
+        defaults.dictionary(forKey: "memo|" + namespace)?[event.calendarID] as? Date
     }
 
     static func setReminder(_ date: Date?, for event: Event, namespace: String) throws {
         if let date, (date <= .now || !event.status.active) { throw AppError("진행 중이거나 예정된 일정의 미래 시각을 선택하세요.") }
         let key = "memo|" + namespace
         var values = defaults.dictionary(forKey: key) ?? [:]
-        values[String(event.id)] = date
+        values[event.calendarID] = date
         defaults.set(values, forKey: key)
         let id = identifier(event, namespace, review: false)
         center.removePendingNotificationRequests(withIdentifiers: [id])
@@ -65,7 +66,7 @@ extension Notification.Name {
     }
 
     private static func identifier(_ event: Event, _ namespace: String, review: Bool) -> String {
-        "lifediary|\(review ? "end" : "memo")|\(namespace)|\(event.id)"
+        "lifediary|\(review ? "end" : "memo")|\(namespace)|\(event.calendarID)"
     }
 
     static func sync(events: [Event], namespace: String, enabled: Bool, reviewed: Set<Int64>) async {
@@ -92,10 +93,11 @@ extension Notification.Name {
                           !delivered.contains(where: { $0.request.identifier == id }) else { continue }
                 }
                 let content = UNMutableNotificationContent()
-                content.title = review ? "일정 후기" : "메모 리마인드"
+                content.title = review ? (event.sharedID == nil ? "일정 후기" : "일정 종료") : "메모 리마인드"
                 content.body = event.title
                 content.sound = .default
-                content.userInfo = ["event": event.id, "review": review, "namespace": namespace, "at": at.timeIntervalSince1970]
+                content.userInfo = ["event": event.calendarID, "review": review && event.sharedID == nil,
+                                    "namespace": namespace, "at": at.timeIntervalSince1970]
                 let trigger: UNNotificationTrigger
                 if at > now {
                     let utc = calendar(in: TimeZone(secondsFromGMT: 0)!)
