@@ -1,7 +1,7 @@
 import Foundation
 
 /// Existing V2 account contract. The backend derives ownership from the bearer session.
-@MainActor struct AccountRepository {
+@MainActor struct AccountRepository: SharedScheduleTransport {
     private let api: API
     private let prefix = "api/v2/"
 
@@ -29,8 +29,12 @@ import Foundation
         try await api.act(prefix + (all ? "auth/logout-all" : "auth/logout"), "POST")
     }
 
-    func pullSchedules(_ cursor:String) async throws -> SharedPull { try await api.get(prefix + "sync/pull",query:[URLQueryItem(name:"cursor",value:cursor)]) }
-    func pushSchedule(_ op:SharedOperation) async throws -> SharedAck { try await api.send(prefix + "sync/push",op) }
+    func pullSchedules(_ cursor: String, account: UUID) async throws -> SharedPull {
+        try await api.get(prefix + "sync/pull", query: [URLQueryItem(name: "cursor", value: cursor)], expectedAccount: account)
+    }
+    func pushSchedule(_ operation: SharedOperation, account: UUID) async throws -> SharedAck {
+        try await api.send(prefix + "sync/push", "POST", operation, expectedAccount: account)
+    }
     func schedules() async throws -> [Event] { try await api.get(prefix + "schedules") }
     func schedule(_ id: Int64) async throws -> Event { try await api.get(schedulePath(id)) }
     func save(_ event: Event) async throws -> Event {

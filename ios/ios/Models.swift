@@ -75,6 +75,13 @@ struct Event: Codable, Identifiable, Equatable {
     var notificationEnabled = false
     var routineId: Int64?
     var updatedAt: String?
+    var sharedID: String?
+    var sharedRevision: String?
+    var zoneId: String?
+    var endDateExclusive: String?
+
+    // Numeric schedule IDs remain the keys for existing review and AI endpoints.
+    var calendarID: String { sharedID ?? String(id) }
 
     var start: Date? { instant(startAt) }
     var end: Date? { instant(endAt) }
@@ -87,10 +94,18 @@ struct Event: Codable, Identifiable, Equatable {
         return "예정"
     }
     var timeLabel: String {
+        if let date, let endDateExclusive, let end = dayDate(endDateExclusive),
+           let last = calendar().date(byAdding: .day, value: -1, to: end) {
+            return date == dayKey(last) ? "종일" : "종일 · \(date) – \(dayKey(last))"
+        }
         guard let start else { return "시간 미지정" }
         return start.formatted(.dateTime.month().day().hour().minute()) + (end.map { " – " + $0.formatted(.dateTime.month().day().hour().minute()) } ?? " · 종료 미정")
     }
     func occurs(on date: Date) -> Bool {
+        if let first = self.date, let endDateExclusive {
+            let day = dayKey(date)
+            return first <= day && day < endDateExclusive
+        }
         guard let start, let end,
               let interval = calendar().dateInterval(of: .day, for: date) else { return day == dayKey(date) }
         return start < interval.end && end > interval.start
@@ -98,23 +113,32 @@ struct Event: Codable, Identifiable, Equatable {
     func conflicts(in events: [Event]) -> [Event] {
         guard status != .canceled, let start, let end else { return [] }
         return events.filter {
-            guard $0.id != id, $0.status != .canceled, let otherStart = $0.start, let otherEnd = $0.end else { return false }
+            guard $0.calendarID != calendarID, $0.status != .canceled, let otherStart = $0.start, let otherEnd = $0.end else { return false }
             return start < otherEnd && otherStart < end
         }.sorted { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }
     }
-    func validated() throws -> Event {
+    func validated(forSharedCalendar: Bool = false) throws -> Event {
         var value = self
-        value.title = title.trimmed
-        value.location = location?.trimmed
-        value.memo = memo?.trimmed
-        guard !value.title.isEmpty, value.title.utf16.count <= 200,
-              (value.memo ?? "").utf16.count <= 4000, (value.location ?? "").utf16.count <= 300,
+        if !forSharedCalendar {
+            value.title = title.trimmed
+            value.location = location?.trimmed
+            value.memo = memo?.trimmed
+        }
+        // Shared schedules count Unicode code points and retain the exact text from other clients.
+        func length(_ text: String) -> Int { forSharedCalendar ? text.unicodeScalars.count : text.utf16.count }
+        guard !value.title.trimmed.isEmpty, length(value.title) <= 200,
+              length(value.memo ?? "") <= 4000, length(value.location ?? "") <= 300,
               startAt == nil || start != nil, endAt == nil || end != nil,
               start != nil || date.flatMap({ dayDate($0) }) != nil,
               end.map({ finish in start.map { $0 < finish } ?? false }) ?? true else {
             throw AppError("제목, 날짜 및 시작·종료 시간을 확인하세요.")
         }
-        if endAt == nil { value.notificationEnabled = false }
+        if endAt == nil && sharedID == nil { value.notificationEnabled = false }
+        if let endDateExclusive {
+            guard startAt == nil, let date, dayDate(endDateExclusive) != nil, date < endDateExclusive else {
+                throw AppError("종일 일정의 종료일을 확인하세요.")
+            }
+        }
         return value
     }
 

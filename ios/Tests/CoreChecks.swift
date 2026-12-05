@@ -10,13 +10,14 @@ func expect(_ value: Bool, _ detail: String) throws {
 }
 
 @main struct CoreChecks {
-    static func main() throws {
+    @MainActor static func main() async throws {
         try datesAndConflicts()
         try repetitionAndExceptions()
         try sqliteRoundTrip()
         try proposalConfirmation()
         try serverContracts()
         print("5 core check groups passed")
+        try await SharedScheduleChecks.run()
     }
 
     private static func datesAndConflicts() throws {

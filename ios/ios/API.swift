@@ -121,16 +121,17 @@ struct ExpiredSession: LocalizedError {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw AppError("키체인에서 로그인 정보를 지우지 못했습니다.") }
     }
 
-    func get<T: Decodable>(_ path: String, signed: Bool = true, query: [URLQueryItem] = [], installation: UUID? = nil) async throws -> T {
+    func get<T: Decodable>(_ path: String, signed: Bool = true, query: [URLQueryItem] = [], installation: UUID? = nil,
+                           expectedAccount: UUID? = nil) async throws -> T {
         if let installation {
             return try await fetch(path, method: "GET", body: nil, access: nil, query: query, installation: installation)
         }
-        return try await request(path, method: "GET", body: nil, signed: signed, query: query)
+        return try await request(path, method: "GET", body: nil, signed: signed, query: query, expectedAccount: expectedAccount)
     }
 
     func send<T: Decodable>(_ path: String, _ method: String = "POST", _ payload: some Encodable,
-                            signed: Bool = true) async throws -> T {
-        try await request(path, method: method, body: JSONEncoder().encode(payload), signed: signed)
+                            signed: Bool = true, expectedAccount: UUID? = nil) async throws -> T {
+        try await request(path, method: method, body: JSONEncoder().encode(payload), signed: signed, expectedAccount: expectedAccount)
     }
 
     func send<T: Decodable>(_ path: String, _ payload: some Encodable, signed: Bool = true) async throws -> T {
@@ -142,13 +143,13 @@ struct ExpiredSession: LocalizedError {
     }
 
     private func request<T: Decodable>(_ path: String, method: String, body: Data?, signed: Bool,
-                                       query: [URLQueryItem] = []) async throws -> T {
+                                       query: [URLQueryItem] = [], expectedAccount: UUID? = nil) async throws -> T {
         if signed && accessToken == nil { try await renew() }
         let access = signed ? accessToken : nil
-        do { return try await fetch(path, method: method, body: body, access: access, query: query) }
-        catch let error as APIError where error.status == 401 && signed {
+        do { return try await fetch(path, method: method, body: body, access: access, query: query, expectedAccount: expectedAccount) }
+        catch let error as APIError where error.status == 401 && error.code != "SESSION_CHANGED" && signed {
             if accessToken == access { try await renew() }
-            return try await fetch(path, method: method, body: body, access: accessToken, query: query)
+            return try await fetch(path, method: method, body: body, access: accessToken, query: query, expectedAccount: expectedAccount)
         }
     }
 
@@ -170,7 +171,7 @@ struct ExpiredSession: LocalizedError {
     }
 
     private func fetch<T: Decodable>(_ path: String, method: String, body: Data?, access: String?,
-                                     query: [URLQueryItem], installation: UUID? = nil) async throws -> T {
+                                     query: [URLQueryItem], installation: UUID? = nil, expectedAccount: UUID? = nil) async throws -> T {
         var url = URLComponents(url: origin.appending(path: path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { url.queryItems = query }
         var request = URLRequest(url: url.url!)
@@ -179,6 +180,7 @@ struct ExpiredSession: LocalizedError {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let installation { request.setValue(installation.uuidString, forHTTPHeaderField: "X-Client-Id") }
+        if let expectedAccount { request.setValue(expectedAccount.uuidString.lowercased(), forHTTPHeaderField: "X-Expected-Account") }
         if let access { request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization") }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw AppError("서버 응답을 확인할 수 없습니다.") }
