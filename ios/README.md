@@ -48,6 +48,30 @@ macOS 코어 검사는 날짜·충돌, 반복·예외, SQLite 저장, AI 제안 
 
 실제 종료 알림 UI 테스트는 `LIFEDIARY_QA_NOTIFICATION_PROFILE`을 전달한 경우 실행된다. 테스트 앱 설치 후 `Tests/SeedNotification.swift`를 `Models.swift`, `LocalDatabase.swift`와 함께 호스트에서 컴파일한다. 전용 시뮬레이터의 앱 데이터 컨테이너 아래 `Library/Application Support/LifeDiaryTest.<UUID>.sqlite`에 합성 종료 일정을 넣고, 같은 UUID를 테스트 러너에 전달한다. 기존 기록이 없는 테스트 파일을 사용한다.
 
+### 실제 HTTPS 일정 동기화 회귀 테스트
+
+JDK 21, Xcode 27.2와 부팅된 전용 iPhone 시뮬레이터가 필요하다. 첫 터미널에서 다음 명령을 실행해 출력된 `QA_RUN_DIRECTORY`를 확인한다.
+
+```sh
+sh ios/Tests/start-sync-qa.sh <SIMULATOR_UUID>
+```
+
+다른 터미널에서 다음 명령을 실행한다. 실행기는 앱과 테스트를 빌드하고, 지정한 시뮬레이터에 앱을 설치한 뒤 격리 서버에서 생성한 합성 계정으로 테스트한다. 결과 번들은 출력된 디렉터리에 저장된다.
+
+```sh
+python3 ios/Tests/run-sync-ui.py <QA_RUN_DIRECTORY> <SIMULATOR_UUID>
+```
+
+오프라인 시나리오는 앱과 서버 사이의 TCP 연결을 끊고, 별도 클라이언트가 같은 일정의 revision을 바꾼 뒤 다시 연결한다. 재전송 시나리오는 서버가 CREATE를 커밋한 직후 응답을 기록하지 못한 상태를 새 테스트 프로필에 준비한다. 테스트 후 동일 영수증, 서버의 일정 수와 revision, 디스크에 저장된 전송 완료 상태를 확인한다. 첫 터미널에서 Ctrl-C로 서버를 종료하면 임시 H2 데이터가 소멸한다.
+
+## 2026-12-06 UUID 일정 검증 결과
+
+- Xcode 27.2에서 시뮬레이터 테스트 번들과 기기용 arm64 Release 빌드(서명 제외)가 성공했다. Swift 호스트 검사 11개 그룹이 통과했다.
+- iPhone 17 Pro / iOS 27.2와 격리 HTTPS·H2 서버에서 동기화 UI 테스트 3개가 모두 통과했다. 회원가입·이메일 인증·로그인, 숫자 ID와 UUID 일정의 동시 표시, UUID CRUD, 두 계정 간 데이터 격리를 확인했다.
+- 실제 TCP 연결을 끊고 생성한 일정은 재연결 후 전송됐다. 독립 클라이언트와 수정이 겹친 경우 내 변경을 최신 revision에 적용했고, 상대가 먼저 삭제한 경우 삭제 상태가 유지됐다.
+- CREATE 성공 후 응답을 기록하지 못한 상태에서 같은 작업을 재전송했다. 서버 일정 한 건, revision 1, 동일 영수증과 디스크의 빈 전송 대기 목록을 확인했다.
+- 기존 기기 캘린더의 일정 겹침과 앱 재실행 후 후기 복원 테스트는 12월 5일 통과했다. 실물 iPhone 및 Android·Web 앱과의 직접 교차 실행은 이번 검증 범위에 포함되지 않았다.
+
 ## 2026-11-27 검증 결과
 
 - iOS Release 빌드 및 iOS Simulator 테스트 번들 빌드 성공.
